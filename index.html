@@ -3,96 +3,153 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parcel: chat and send files</title>
+<title>Parcel</title>
 <style>
 :root{color-scheme:light dark;--bg:#eef2f7;--card:#fff;--ink:#14213d;--blue:#2451d6;--mine:#d9e4ff}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1728;--card:#1a2540;--ink:#e8edf8;--blue:#7f9fff;--mine:#2b3f73}}
 body{margin:0 auto;max-width:34rem;padding:1rem;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:.7rem;margin:.3rem 0;border-radius:.5rem;border:1px solid #8894;background:var(--card);color:var(--ink)}
-button{background:var(--blue);color:var(--bg);border:0;cursor:pointer}
-#log{height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:.4rem}
-.m{background:var(--card);padding:.5rem .8rem;border-radius:1rem;align-self:flex-start;max-width:80%;overflow-wrap:anywhere}
-.me{align-self:flex-end;background:var(--mine)}
-a{color:var(--blue)}
+input,button{font:inherit;box-sizing:border-box;width:100%;padding:.7rem;margin:.3rem 0;border-radius:.5rem;border:1px solid #8884;background:var(--card);color:var(--ink)}
+button{background:var(--blue);color:var(--bg);border:0}
+.row{display:flex;align-items:center;gap:.7rem;background:var(--card);color:var(--ink);text-align:left}
+img,.dot{width:2.5rem;height:2.5rem;border-radius:50%;object-fit:cover;background:var(--mine);flex:none}
+#log{height:55vh;overflow-y:auto}
+.m{background:var(--card);padding:.5rem .8rem;border-radius:1rem;margin:.4rem auto .4rem 0;width:fit-content;max-width:80%;overflow-wrap:anywhere}
+.me{background:var(--mine);margin:.4rem 0 .4rem auto}
+a{color:var(--blue);display:block}
 </style>
 </head>
 <body>
 <h1>Parcel</h1>
 <p id="note" role="status"></p>
-<section id="auth">
-  <form id="login">
-    <h2>Log in</h2>
-    <input name="id" placeholder="Username or email" required>
-    <input name="pw" type="password" placeholder="Password" required>
-    <button>Log in</button>
-  </form>
-  <form id="signup">
-    <h2>Create account</h2>
-    <input name="user" placeholder="Username (a-z, 0-9, _)" pattern="[A-Za-z0-9_]{3,20}" required>
-    <input name="email" type="email" placeholder="Email" required>
-    <input name="pw" type="password" placeholder="Password (8+ characters)" minlength="8" required>
-    <button>Create account</button>
-  </form>
+<form id="login">
+  <input name="id" placeholder="Username or email" required>
+  <input name="pw" type="password" placeholder="Password" required>
+  <button>Log in</button>
+  <a href="#" id="toSignup">Don’t have an account? Create one</a>
+</form>
+<form id="signup" hidden>
+  <input name="user" placeholder="Username (a-z, 0-9, _)" pattern="[A-Za-z0-9_]{3,20}" required>
+  <input name="email" type="email" placeholder="Email" required>
+  <input name="pw" type="password" placeholder="Password (8+ characters)" minlength="8" required>
+  <label>Profile photo (optional, max 2 MB)<input name="pic" type="file" accept="image/*"></label>
+  <button>Create account</button>
+  <a href="#" id="toLogin">Back to log in</a>
+</form>
+<section id="home" hidden>
+  <input id="find" placeholder="Search username">
+  <div id="found"></div>
+  <input id="gname" placeholder="Group name (search and tap people to add)" maxlength="40" hidden>
+  <button id="group">New group</button>
+  <h3>Chats</h3>
+  <div id="rooms"></div>
+  <button id="out">Log out</button>
 </section>
 <section id="chat" hidden>
-  <select id="who" aria-label="Chat with"></select>
+  <button id="back">← Back</button>
+  <h3 id="title"></h3>
   <div id="log"></div>
   <form id="send">
     <input name="text" placeholder="Message" maxlength="4000">
-    <input name="file" type="file" aria-label="Attach file (max 10 MB)">
+    <input name="file" type="file" aria-label="Attach file">
     <button>Send</button>
   </form>
-  <button id="out">Log out</button>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-// Paste your two values from Supabase here
 const db = supabase.createClient('https://njbeeussupjatnmktchj.supabase.co', 'sb_publishable_EAST8wdyQn8by593rz890A_oGwoVVY6');
 const $ = s => document.querySelector(s);
 const say = t => $('#note').textContent = t || '';
-let me, round = 0;
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text || '', className: cls || '' });
+let me, room, names = {}, picked = null;
+const show = id => ['login', 'signup', 'home', 'chat'].forEach(x => $('#' + x).hidden = x !== id);
+
+function row(name, pic, click) {
+  const b = el('button', '', 'row'); b.type = 'button';
+  const img = el(pic ? 'img' : 'span', '', 'dot'); if (pic) img.src = pic;
+  b.append(img, el('span', name)); b.onclick = click; return b;
+}
+$('#toSignup').onclick = e => { e.preventDefault(); say(); show('signup'); };
+$('#toLogin').onclick = e => { e.preventDefault(); say(); show('login'); };
 
 $('#signup').onsubmit = async e => {
-  e.preventDefault(); const f = e.target;
-  const { data, error } = await db.auth.signUp({ email: f.email.value, password: f.pw.value,
-    options: { data: { username: f.user.value.toLowerCase() }, emailRedirectTo: location.href } });
-  say(error ? 'Could not create account. The username may be taken. ' + error.message
-    : data.session ? '' : 'Check your email to confirm your account.');
+  e.preventDefault(); const f = e.target, uname = f.user.value.toLowerCase(), pic = f.pic.files[0];
+  if (pic && pic.size > 2097152) return say('Photo must be under 2 MB.');
+  const free = await db.rpc('username_free', { uname });
+  if (free.data === false) return say('Username already taken. Try another.');
+  const { data, error } = await db.auth.signUp({ email: f.email.value, password: f.pw.value, options: { data: { username: uname } } });
+  if (error) return say(error.message);
+  if (!data.session) return say('Check your email to confirm, then log in.');
+  if (pic) {
+    const path = `${data.user.id}/${Date.now()}`;
+    const up = await db.storage.from('avatars').upload(path, pic);
+    if (up.error) return say(up.error.message);
+    await db.from('profiles').update({ avatar_url: db.storage.from('avatars').getPublicUrl(path).data.publicUrl }).eq('id', data.user.id);
+  }
 };
 $('#login').onsubmit = async e => {
   e.preventDefault(); const f = e.target; let email = f.id.value.trim();
-  if (!email.includes('@'))
-    email = (await db.rpc('email_for_login', { uname: email, pass: f.pw.value })).data;
+  if (!email.includes('@')) email = (await db.rpc('email_for_login', { uname: email, pass: f.pw.value })).data;
   const bad = !email || (await db.auth.signInWithPassword({ email, password: f.pw.value })).error;
-  say(bad ? 'Login failed. Check your details or try again later.' : '');
+  say(bad ? 'Login failed. Check your details.' : '');
 };
 $('#out').onclick = () => db.auth.signOut();
 
-async function users() {
-  const { data } = await db.from('profiles').select().neq('id', me).order('username');
-  const old = $('#who').value;
-  $('#who').replaceChildren(...(data || []).map(u => new Option(u.username, u.id)));
-  if (old) $('#who').value = old;
+async function home() {
+  room = null; show('home'); say();
+  const { data, error } = await db.from('rooms').select('id,name,members(user_id,profiles(username,avatar_url))');
+  if (error) return say(error.message);
+  $('#rooms').replaceChildren(...data.map(r => {
+    const other = r.members.find(m => m.user_id !== me)?.profiles;
+    const title = r.name || other?.username || 'Chat';
+    return row(title, r.name ? null : other?.avatar_url, () => open(r.id, title));
+  }));
+}
+$('#find').oninput = async e => {
+  const q = e.target.value.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  if (!q) return $('#found').replaceChildren();
+  const { data } = await db.from('profiles').select().ilike('username', q.replace(/_/g, '\\_') + '%').neq('id', me).limit(10);
+  if (e.target.value.trim().toLowerCase() !== q) return;
+  $('#found').replaceChildren(...(data || []).map(u => row((picked?.has(u.id) ? '✓ ' : '') + u.username, u.avatar_url, async ev => {
+    if (picked) {
+      const on = !picked.delete(u.id); if (on) picked.add(u.id);
+      ev.currentTarget.lastChild.textContent = (on ? '✓ ' : '') + u.username;
+      return;
+    }
+    const r = await db.rpc('open_dm', { other: u.id });
+    r.error ? say(r.error.message) : open(r.data, u.username);
+  })));
+};
+function reset() {
+  picked = null; $('#gname').hidden = true; $('#gname').value = ''; $('#find').value = '';
+  $('#found').replaceChildren(); $('#group').textContent = 'New group';
+}
+$('#group').onclick = async () => {
+  if (!picked) { picked = new Set(); $('#gname').hidden = false; $('#group').textContent = 'Create group'; return; }
+  const title = $('#gname').value.trim();
+  if (!title || !picked.size) { reset(); return say('A group needs a name and at least one person.'); }
+  const r = await db.rpc('create_group', { title, ids: [...picked] });
+  if (r.error) return say(r.error.message);
+  reset(); open(r.data, title);
+};
+async function open(id, title) {
+  room = id; reset(); say(); show('chat'); $('#title').textContent = title; $('#log').replaceChildren();
+  const { data } = await db.from('members').select('user_id,profiles(username)').eq('room_id', id);
+  names = Object.fromEntries((data || []).map(m => [m.user_id, m.profiles.username]));
   load();
 }
 async function load() {
-  const them = $('#who').value, n = ++round;
-  if (!them) return say('No one else has joined yet.');
-  const { data } = await db.from('messages').select()
-    .or(`and(sender.eq.${me},recipient.eq.${them}),and(sender.eq.${them},recipient.eq.${me})`)
-    .order('id', { ascending: false }).limit(100);
-  if (n !== round) return;
+  const id = room; if (!id) return;
+  const { data } = await db.from('messages').select().eq('room_id', id).order('id', { ascending: false }).limit(100);
+  if (id !== room) return;
   $('#log').replaceChildren(...(data || []).reverse().map(m => {
-    const d = document.createElement('div');
-    d.className = 'm' + (m.sender === me ? ' me' : '');
-    d.textContent = m.body || '';
+    const d = el('div', '', 'm' + (m.sender === me ? ' me' : ''));
+    d.append(el('small', names[m.sender]), el('div', m.body));
     if (m.file_path) {
-      const a = document.createElement('a');
-      a.href = '#'; a.textContent = ' Download ' + m.file_path.split('/').pop();
+      const a = el('a', 'Download ' + m.file_path.split('/').pop()); a.href = '#';
       a.onclick = async e => {
         e.preventDefault();
         const r = await db.storage.from('files').createSignedUrl(m.file_path, 60, { download: true });
-        if (r.data) location.href = r.data.signedUrl; else say('Could not download the file.');
+        r.data ? location.href = r.data.signedUrl : say('Could not download.');
       };
       d.append(a);
     }
@@ -100,32 +157,29 @@ async function load() {
   }));
   $('#log').scrollTop = 1e9;
 }
-$('#who').onfocus = users;
-$('#who').onchange = load;
+$('#back').onclick = home;
 $('#send').onsubmit = async e => {
-  e.preventDefault(); const f = e.target, them = $('#who').value, file = f.file.files[0];
-  const body = f.text.value.trim();
-  if (!them || (!body && !file)) return;
+  e.preventDefault(); const f = e.target, id = room, file = f.file.files[0], body = f.text.value.trim();
+  if (!body && !file) return;
   let file_path = null;
   if (file) {
-    file_path = `${me}/${them}/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+    file_path = `${id}/${me}/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
     const up = await db.storage.from('files').upload(file_path, file);
     if (up.error) return say(up.error.message);
   }
-  const { error } = await db.from('messages').insert({ recipient: them, body, file_path });
+  const { error } = await db.from('messages').insert({ room_id: id, body, file_path });
   if (error) return say(error.message);
   f.reset(); say(); load();
 };
-
 db.auth.onAuthStateChange((_, session) => setTimeout(() => {
   const id = session?.user.id;
   if (id === me) return;
-  me = id; say();
-  $('#auth').hidden = !!me; $('#chat').hidden = !me;
-  db.removeAllChannels(); $('#log').replaceChildren(); $('#who').replaceChildren();
-  if (!me) return;
-  users();
-  db.channel('msgs').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, load).subscribe();
+  me = id; room = null; db.removeAllChannels(); reset(); say();
+  $('#login').reset(); if (!me) $('#signup').reset(); $('#log').replaceChildren(); $('#rooms').replaceChildren();
+  if (!me) return show('login');
+  home();
+  db.channel('msgs').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
+    p => p.new.room_id === room ? load() : !room && home()).subscribe();
 }));
 </script>
 </body>
